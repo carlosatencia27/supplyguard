@@ -1,0 +1,9 @@
+{
+  "_nota": "Avisos de seguridad del laboratorio (formato inspirado en OSV). Son FICTICIOS y solo afectan paquetes inventados de Acme Andina; en producción se usaría OSV o Trivy.",
+  "advisories": [
+    {"id": "ACME-2026-0001", "package": "acme-legacy-pdf", "ecosystem": "pypi", "severity": "CRITICAL",
+     "summary": "Ejecución remota de código al abrir un PDF manipulado", "introduced": "0.1.0", "fixed": "1.0.0"},
+    {"id": "ACME-2026-0002", "package": "acme-reportes", "ecosystem": "pypi", "severity": "MEDIUM",
+     "summary": "Fuga de rutas internas en mensajes de error", "introduced": "1.0.0", "fixed": "2.0.0"}
+  ]
+}

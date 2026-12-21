@@ -1,0 +1,20 @@
+# Política de despliegue de Acme Andina (empresa ficticia). Una imagen solo se despliega si cumple TODAS las reglas.
+allowed_repositories:            # de dónde puede venir una imagen (se revisa ANTES de contactar al registro)
+  - registry:5000/acme/
+require_digest: true             # se despliega por @sha256:…, nunca por etiqueta (una etiqueta se puede mover)
+trusted_keys:                    # llaves públicas del pipeline de CI (la privada nunca sale del pipeline)
+  - /run/trust/cosign.pub
+provenance:
+  allowed_builders: ["https://ci.acme-andina.test/pipelines/build@v1"]
+  allowed_repositories: ["https://git.acme-andina.test/acme/tienda"]
+  allowed_refs: ["refs/heads/main"]
+sbom_crosscheck: true            # se vuelve a inventariar la imagen y se compara con el SBOM firmado
+vulnerabilities:
+  block_severity: [CRITICAL, HIGH]   # se bloquea si hay una de estas con arreglo disponible y sin excepción vigente
+  advisories: advisories.json
+licenses:
+  deny: [AGPL-3.0-only, AGPL-3.0-or-later, AGPL-3.0, SSPL-1.0]   # solo paquetes de la aplicación (pypi)
+suspicious:
+  banned: [ctx, jeIlyfish, python3-dateutil]   # nombres conocidos de paquetes maliciosos (ejemplos públicos)
+  popular: popular.txt                          # para detectar nombres parecidos (typosquatting)
+  max_distance: 2

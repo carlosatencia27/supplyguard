@@ -1,0 +1,101 @@
+name: supplyguard
+# Un solo comando:  docker compose up --build -d --wait db registry gate web  y luego  docker compose run --build --rm lab
+#   Panel: http://localhost:8087
+# Tokens de analista:  docker compose exec gate cat /run/lab-secrets/analysts
+x-app: &app
+  build:
+    context: .
+    dockerfile: backend/Dockerfile
+  networks: [lab]
+
+x-db-url: &dburl postgresql+psycopg://supplyguard:${POSTGRES_PASSWORD:-solo-para-uso-local}@db:5432/supplyguard
+
+services:
+  secrets:
+    <<: *app
+    command: ["python", "-m", "supplyguard_api.init_secrets", "/run/lab-secrets"]
+    volumes: [labsecrets:/run/lab-secrets]
+    healthcheck: { disable: true }
+    restart: "no"
+
+  # Llaves de firma del pipeline: la privada queda en "signing" (solo la ve el pipeline), la pública en "trust".
+  keys:
+    <<: *app
+    command: ["supplyguard", "keys", "--signing", "/run/signing", "--trust", "/run/trust"]
+    environment:
+      SUPPLYGUARD_COSIGN_PASSWORD_FILE: /run/lab-secrets/cosign_password
+    volumes: [labsecrets:/run/lab-secrets:ro, signing:/run/signing, trust:/run/trust]
+    healthcheck: { disable: true }
+    restart: "no"
+    depends_on:
+      secrets: { condition: service_completed_successfully }
+
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: supplyguard
+      POSTGRES_USER: supplyguard
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-solo-para-uso-local}
+    volumes: [dbdata:/var/lib/postgresql/data]
+    networks: [lab]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U supplyguard -d supplyguard"]
+      interval: 5s
+      retries: 10
+
+  # Registro de imágenes de Acme Andina (OCI). Solo dentro de la red del laboratorio, sin puerto publicado.
+  registry:
+    image: registry:2.8.3
+    networks: [lab]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:5000/v2/"]
+      interval: 5s
+      retries: 10
+
+  # El gate: decide cada despliegue. Solo tiene la llave PÚBLICA (solo lectura).
+  gate:
+    <<: *app
+    environment:
+      DATABASE_URL: *dburl
+      SUPPLYGUARD_INSECURE_REGISTRY: "1"
+      SUPPLYGUARD_DEPLOYER_TOKEN_FILE: /run/lab-secrets/deployer
+      SUPPLYGUARD_INGEST_TOKEN_FILE: /run/lab-secrets/ingest
+      SUPPLYGUARD_ANALYSTS_FILE: /run/lab-secrets/analysts
+    volumes: [labsecrets:/run/lab-secrets:ro, trust:/run/trust:ro]
+    depends_on:
+      db: { condition: service_healthy }
+      registry: { condition: service_healthy }
+      keys: { condition: service_completed_successfully }
+
+  # El "pipeline de CI" del laboratorio: construye, firma y atesta 12 imágenes; luego le pide permiso al gate.
+  lab:
+    <<: *app
+    command: ["supplyguard", "lab"]
+    environment:
+      LAB_API: http://gate:8000
+      SUPPLYGUARD_COSIGN_PASSWORD_FILE: /run/lab-secrets/cosign_password
+      SUPPLYGUARD_DEPLOYER_TOKEN_FILE: /run/lab-secrets/deployer
+      SUPPLYGUARD_INGEST_TOKEN_FILE: /run/lab-secrets/ingest
+      SUPPLYGUARD_ANALYSTS_FILE: /run/lab-secrets/analysts
+    volumes: [labsecrets:/run/lab-secrets:ro, signing:/run/signing:ro]
+    healthcheck: { disable: true }
+    restart: "no"
+    depends_on:
+      gate: { condition: service_healthy }
+
+  web:
+    build: ./frontend
+    ports:
+      - "127.0.0.1:8087:8080"
+    networks: [lab]
+    depends_on:
+      gate: { condition: service_healthy }
+
+networks:
+  lab:
+
+volumes:
+  dbdata:
+  labsecrets:
+  signing:
+  trust:

@@ -1,0 +1,67 @@
+name: CI
+on:
+  push: { branches: [main] }
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix: { python: ["3.11", "3.12", "3.13"] }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with: { python-version: "${{ matrix.python }}" }
+      - run: pip install -e ".[api,dev]"
+      - name: Métricas del gate (falla si deja pasar una imagen mala, bloquea una buena o se equivoca de motivo)
+        run: supplyguard metrics
+      - run: pytest -q
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with: { node-version: 24, cache: npm, cache-dependency-path: frontend/package-lock.json }
+      - run: npm ci --no-audit --no-fund
+        working-directory: frontend
+      - run: npm run build
+        working-directory: frontend
+
+  compose:
+    # Todo junto y con herramientas reales: registro OCI + Cosign + Syft + gate + Postgres + panel
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: docker compose up --build -d --wait db registry gate web
+      - name: Laboratorio (pipeline real que firma 13 imágenes; falla si el gate no da lo esperado)
+        run: docker compose run --build --rm lab
+      - name: El panel muestra las decisiones y la excepción quedó auditada
+        run: |
+          curl -sf -o summary.json http://127.0.0.1:8087/api/summary
+          curl -sf -o audit.json http://127.0.0.1:8087/api/audit
+          python3 - <<'PY'
+          import json
+          s, audit = json.load(open("summary.json")), json.load(open("audit.json"))
+          r = s["latest_run"]["report"]
+          assert (r["tp"], r["fp"], r["fn"], r["tn"], r["exact_reasons"]) == (11, 0, 0, 2, 13), r
+          assert s["active_exceptions"] == 1 and s["by_rule"]["firma"] >= 3, s
+          assert [a["action"] for a in audit] == ["crear_excepcion"] and audit[0]["actor"] == "camila", audit
+          print("OK:", s["decisions"], "decisiones,", s["allowed"], "permitidas,", s["denied"], "bloqueadas")
+          PY
+      - name: Sin token no se despliega nada y el webhook no queda publicado
+        run: |
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' -d '{"image":"registry:5000/acme/tienda:buena"}' http://127.0.0.1:8087/api/admission)" = 401
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8087/validate -d '{}')" != 200
+      - if: always()
+        run: docker compose logs --no-color gate lab | tail -60
+      - if: always()
+        run: docker compose down -v
+
+  security:
+    # Secretos (Gitleaks), código (Semgrep) y dependencias/configuración (Trivy), con las imágenes fijadas de SecureFlow
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: bash scripts/security-scan.sh .

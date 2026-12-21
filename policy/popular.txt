@@ -1,0 +1,25 @@
+# Paquetes populares de PyPI; un nombre a 1-2 letras de uno de estos (y que no sea uno de estos) se marca como sospechoso.
+requests
+urllib3
+numpy
+pandas
+django
+flask
+fastapi
+pyyaml
+jinja2
+cryptography
+setuptools
+boto3
+botocore
+certifi
+idna
+charset-normalizer
+pydantic
+sqlalchemy
+psycopg
+uvicorn
+httpx
+jellyfish
+python-dateutil
+pillow
