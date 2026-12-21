@@ -1,5 +1,7 @@
 # SupplyGuard
 
+[![CI](https://github.com/carlosatencia27/supplyguard/actions/workflows/ci.yml/badge.svg)](https://github.com/carlosatencia27/supplyguard/actions/workflows/ci.yml)
+
 **Seguridad de la cadena de suministro para Acme Andina (empresa ficticia):** cada imagen de contenedor lleva un
 inventario de lo que contiene (SBOM), va firmada y trae una prueba firmada de cómo se construyó (procedencia). Antes de
 desplegar, un *gate* lo verifica todo y explica en qué falló. Complementa a
