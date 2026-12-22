@@ -134,3 +134,7 @@ Compose con verificaciones, y escaneo de seguridad (Gitleaks, Semgrep y Trivy).
 ## Licencia
 
 MIT
+
+---
+
+**Created By: Carlos Atencia**
